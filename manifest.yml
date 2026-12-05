@@ -18,6 +18,10 @@ permissions:
     - storage:app
     - read:page:confluence
     - read:jira-work
+  external:
+    fetch:
+      backend:
+        - address: api.bitbucket.org
 
 app:
   id: ari:cloud:ecosystem::app/34ed3019-efab-4de1-a05f-bb235cf14242

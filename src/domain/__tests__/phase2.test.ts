@@ -489,4 +489,72 @@ describe('Phase 2: Required drift, traceability, evidence, and review scenarios'
     expect(depResult.decisionEligible).toBe(false);
     expect(depResult.findings).toHaveLength(0);
   });
+
+  it('11. Semantic PostgreSQL constraint + MongoDB fixture diff produces potential_drift with human_review (never confirmed_drift)', () => {
+    const decision: ArchitectureDecision = {
+      id: 'test-dec-semantic-pg',
+      title: 'Use PostgreSQL as the Primary Database',
+      summary: 'PostgreSQL is the approved primary database.',
+      status: 'approved',
+      sourceType: 'manual',
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+
+    const semanticConstraint: ArchitectureConstraint = {
+      id: 'test-con-semantic-pg',
+      decisionId: decision.id,
+      statement: 'PostgreSQL must remain the primary persistence database.',
+      category: 'storage',
+      severity: 'must',
+      checkability: 'semantic',
+      approvalStatus: 'approved',
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+
+    const prEvidence: EvidenceReference[] = [
+      {
+        id: 'test-ev-meta-1',
+        sourceType: 'bitbucket_pr_metadata',
+        sourceId: 'pr-1',
+        sourceUrl: 'https://bitbucket.org/test-ws/test-repo/pull-requests/1',
+        excerpt: 'PR #1 (OPEN): Test potential MongoDB architecture drift',
+        retrievedAt: TEST_NOW,
+      },
+      {
+        id: 'test-ev-files-1',
+        sourceType: 'bitbucket_pr_files',
+        sourceId: 'pr-1',
+        sourceUrl: 'https://bitbucket.org/test-ws/test-repo/pull-requests/1',
+        excerpt: 'added: architecture-test-fixtures/mongodb-drift/MongoPersistenceAdapter.ts (+23/-0)',
+        retrievedAt: TEST_NOW,
+      },
+      {
+        id: 'test-ev-diff-1',
+        sourceType: 'bitbucket_pr_diff',
+        sourceId: 'pr-1',
+        sourceUrl: 'https://bitbucket.org/test-ws/test-repo/pull-requests/1',
+        filePath: 'architecture-test-fixtures/mongodb-drift/MongoPersistenceAdapter.ts',
+        excerpt:
+          'diff --git a/architecture-test-fixtures/mongodb-drift/MongoPersistenceAdapter.ts b/architecture-test-fixtures/mongodb-drift/MongoPersistenceAdapter.ts\n+import { MongoClient, Db } from "mongodb";\n+export class MongoPersistenceAdapter {',
+        retrievedAt: TEST_NOW,
+      },
+    ];
+
+    const result = evaluateDecisionDrift({
+      auditRunId: 'test-run-11',
+      decision,
+      constraints: [semanticConstraint],
+      traceLinks: createTestTraceLinks(decision.id, true),
+      evidence: prEvidence,
+      now: TEST_NOW,
+    });
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.findingType).toBe('potential_drift');
+    expect(result.findings[0]?.requiresHumanReview).toBe(true);
+    expect(result.findings[0]?.evidence.length).toBeGreaterThanOrEqual(1);
+    expect(result.findings.some((f) => f.findingType === 'confirmed_drift')).toBe(false);
+  });
 });

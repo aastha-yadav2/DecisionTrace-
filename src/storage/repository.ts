@@ -49,6 +49,12 @@ export interface AuditLock {
   expiresAt: string;
 }
 
+export interface BitbucketAuthStatus {
+  configured: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface DecisionTraceRepository {
   listDecisions(ctx: InstallationContext, page?: PageRequest): Promise<PageResult<ArchitectureDecision>>;
   getDecision(ctx: InstallationContext, decisionId: string): Promise<ArchitectureDecision | null>;
@@ -103,4 +109,9 @@ export interface DecisionTraceRepository {
 
   acquireAuditLock(ctx: InstallationContext, decisionId: string, lockId: string, ttlMs: number): Promise<boolean>;
   releaseAuditLock(ctx: InstallationContext, decisionId: string, lockId: string): Promise<void>;
+
+  getBitbucketAuthStatus(ctx: InstallationContext): Promise<BitbucketAuthStatus>;
+  getBitbucketToken(ctx: InstallationContext): Promise<string | null>;
+  setBitbucketToken(ctx: InstallationContext, token: string, updatedAt: string): Promise<void>;
+  deleteBitbucketToken(ctx: InstallationContext): Promise<void>;
 }

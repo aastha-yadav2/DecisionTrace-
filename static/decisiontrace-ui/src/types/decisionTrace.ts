@@ -173,3 +173,9 @@ export interface DashboardSummary {
   confirmedDriftCount: number;
   potentialDriftCount: number;
 }
+
+export interface BitbucketAuthStatus {
+  configured: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}

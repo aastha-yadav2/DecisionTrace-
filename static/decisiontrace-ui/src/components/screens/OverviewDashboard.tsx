@@ -1,6 +1,7 @@
 import type {
   ArchitectureDecision,
   AuditRun,
+  BitbucketAuthStatus,
   DashboardSummary,
   TraceLink,
 } from '../../types/decisionTrace';
@@ -12,6 +13,7 @@ export interface OverviewDashboardProps {
   recentAudits: AuditRun[];
   traceLinksByDecision: Record<string, TraceLink[]>;
   bridgeStatus: { connected: boolean; detail: string };
+  bitbucketAuthStatus: BitbucketAuthStatus | null;
   isDemo: boolean;
   loading: boolean;
   onSelectDecision: (decisionId: string) => void;
@@ -25,6 +27,7 @@ export function OverviewDashboard({
   recentAudits,
   traceLinksByDecision,
   bridgeStatus,
+  bitbucketAuthStatus,
   isDemo,
   loading,
   onSelectDecision,
@@ -181,7 +184,9 @@ export function OverviewDashboard({
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-slate-600">Bitbucket Cloud</dt>
-                <Badge tone="amber">Manual Fallback Ready</Badge>
+                <Badge tone={bitbucketAuthStatus?.configured ? 'emerald' : 'amber'}>
+                  {bitbucketAuthStatus?.configured ? 'Token Configured' : 'Manual Fallback Ready'}
+                </Badge>
               </div>
             </dl>
             <p className="mt-3 text-xs text-slate-500">{bridgeStatus.detail}</p>

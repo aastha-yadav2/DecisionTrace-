@@ -7,7 +7,7 @@ import {
 import {
   fetchBitbucketPrEvidence,
   parseBitbucketPrUrl,
-  type RequestBitbucketFn,
+  type FetchBitbucketFn,
 } from '../integrations/bitbucketAdapter';
 import {
   extractConfluencePageId,
@@ -24,6 +24,7 @@ const TEST_NOW = '2026-12-04T15:00:00Z';
 
 function createInMemoryKvsClient(): KvsClient {
   const store = new Map<string, unknown>();
+  const secretStore = new Map<string, unknown>();
 
   return {
     get<T>(key: string): Promise<T | undefined> {
@@ -35,6 +36,17 @@ function createInMemoryKvsClient(): KvsClient {
     },
     delete(key: string): Promise<void> {
       store.delete(key);
+      return Promise.resolve();
+    },
+    getSecret<T>(key: string): Promise<T | undefined> {
+      return Promise.resolve(secretStore.get(key) as T | undefined);
+    },
+    setSecret(key: string, value: unknown): Promise<void> {
+      secretStore.set(key, structuredClone(value));
+      return Promise.resolve();
+    },
+    deleteSecret(key: string): Promise<void> {
+      secretStore.delete(key);
       return Promise.resolve();
     },
     query() {
@@ -150,7 +162,7 @@ describe('Phase 3: Confluence, Jira, and Bitbucket Integrations', () => {
     });
   });
 
-  it('parses Bitbucket PR URLs and falls back cleanly when Bitbucket API returns 403', async () => {
+  it('parses Bitbucket PR URLs and falls back cleanly on 403, 404, or INVALID_REMOTE errors', async () => {
     const parsed = parseBitbucketPrUrl(
       'https://bitbucket.org/test-ws/test-repo/pull-requests/19/overview',
     );
@@ -165,7 +177,7 @@ describe('Phase 3: Confluence, Jira, and Bitbucket Integrations', () => {
       IntegrationError,
     );
 
-    const deniedBitbucket: RequestBitbucketFn = () =>
+    const deniedBitbucket: FetchBitbucketFn = () =>
       Promise.resolve({
         ok: false,
         status: 403,
@@ -173,14 +185,115 @@ describe('Phase 3: Confluence, Jira, and Bitbucket Integrations', () => {
         text: () => Promise.resolve(''),
       });
 
-    const result = await fetchBitbucketPrEvidence(
+    const deniedResult = await fetchBitbucketPrEvidence(
       'https://bitbucket.org/test-ws/test-repo/pull-requests/19',
       TEST_NOW,
       deniedBitbucket,
     );
-    expect(result.available).toBe(false);
-    expect(result.evidence).toEqual([]);
-    expect(result.limitationReason).toContain('HTTP 403');
+    expect(deniedResult.available).toBe(false);
+    expect(deniedResult.evidence).toEqual([]);
+    expect(deniedResult.limitationReason).toContain('HTTP 403');
+
+    const notFoundBitbucket: FetchBitbucketFn = () =>
+      Promise.resolve({
+        ok: false,
+        status: 404,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(''),
+      });
+    const notFoundResult = await fetchBitbucketPrEvidence(
+      'https://bitbucket.org/test-ws/test-repo/pull-requests/19',
+      TEST_NOW,
+      notFoundBitbucket,
+    );
+    expect(notFoundResult.available).toBe(false);
+    expect(notFoundResult.limitationReason).toContain('HTTP 404');
+
+    const invalidRemoteBitbucket: FetchBitbucketFn = () =>
+      Promise.reject(
+        new Error('Forge platform failed to process runtime HTTP request - 400 - INVALID_REMOTE'),
+      );
+    const invalidRemoteResult = await fetchBitbucketPrEvidence(
+      'https://bitbucket.org/test-ws/test-repo/pull-requests/19',
+      TEST_NOW,
+      invalidRemoteBitbucket,
+    );
+    expect(invalidRemoteResult.available).toBe(false);
+    expect(invalidRemoteResult.evidence).toEqual([]);
+    expect(invalidRemoteResult.limitationReason).toContain('INVALID_REMOTE');
+  });
+
+  it('retrieves Bitbucket PR metadata, paginated diffstat, and diff evidence', async () => {
+    const requestedUrls: string[] = [];
+    const mockBitbucket: FetchBitbucketFn = (url) => {
+      requestedUrls.push(url);
+      if (url.endsWith('/diffstat')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              values: [{ status: 'added', new: { path: 'src/a.ts' }, lines_added: 5, lines_removed: 0 }],
+              next: 'https://api.bitbucket.org/2.0/repositories/aastha/decisiontrace-evidence-demo/pullrequests/1/diffstat?page=2',
+            }),
+          text: () => Promise.resolve(''),
+        });
+      }
+      if (url.endsWith('/diffstat?page=2')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              values: [{ status: 'modified', new: { path: 'src/b.ts' }, lines_added: 2, lines_removed: 1 }],
+            }),
+          text: () => Promise.resolve(''),
+        });
+      }
+      if (url.endsWith('/diff')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({}),
+          text: () =>
+            Promise.resolve("diff --git a/src/a.ts b/src/a.ts\n+import { MongoClient } from 'mongodb';\n"),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            id: 1,
+            title: 'KAN-1: Test potential MongoDB architecture drift',
+            state: 'OPEN',
+            links: {
+              html: { href: 'https://bitbucket.org/aastha/decisiontrace-evidence-demo/pull-requests/1' },
+            },
+          }),
+        text: () => Promise.resolve(''),
+      });
+    };
+
+    const result = await fetchBitbucketPrEvidence(
+      'https://bitbucket.org/aastha/decisiontrace-evidence-demo/pull-requests/1',
+      TEST_NOW,
+      mockBitbucket,
+    );
+
+    expect(result.available).toBe(true);
+    expect(result.metadata?.id).toBe('1');
+    expect(result.metadata?.state).toBe('OPEN');
+    expect(requestedUrls).toEqual([
+      'https://api.bitbucket.org/2.0/repositories/aastha/decisiontrace-evidence-demo/pullrequests/1',
+      'https://api.bitbucket.org/2.0/repositories/aastha/decisiontrace-evidence-demo/pullrequests/1/diffstat',
+      'https://api.bitbucket.org/2.0/repositories/aastha/decisiontrace-evidence-demo/pullrequests/1/diffstat?page=2',
+      'https://api.bitbucket.org/2.0/repositories/aastha/decisiontrace-evidence-demo/pullrequests/1/diff',
+    ]);
+    expect(result.evidence).toHaveLength(3);
+    expect(result.evidence[1]?.excerpt).toContain('src/a.ts');
+    expect(result.evidence[1]?.excerpt).toContain('src/b.ts');
+    expect(result.evidence[2]?.sourceType).toBe('bitbucket_pr_diff');
   });
 
   it('searches Jira issues via /rest/api/3/search/jql and propagates API errors cleanly', async () => {
@@ -287,8 +400,7 @@ describe('Phase 3: Validated Resolvers & End-to-End Audit Persistence', () => {
           }),
       });
 
-    const mockBitbucket: RequestBitbucketFn = (url) => {
-      const urlStr = (url as unknown as { value?: string }).value ?? '';
+    const mockBitbucket: FetchBitbucketFn = (urlStr) => {
       if (urlStr.endsWith('/diffstat')) {
         return Promise.resolve({
           ok: true,
@@ -646,5 +758,276 @@ describe('Phase 3: Validated Resolvers & End-to-End Audit Persistence', () => {
     if (!invalidRollback.ok) {
       expect(invalidRollback.error.code).toBe('INVALID_TRANSITION');
     }
+  });
+
+  it('produces missing_evidence (never confirmed_drift) when Bitbucket returns INVALID_REMOTE or 404, and preserves manual fallback provenance', async () => {
+    const repo = new ForgeKvsRepository(createInMemoryKvsClient());
+    let idSeq = 0;
+    const handlers = createDecisionTraceHandlers({
+      repository: repo,
+      requestBitbucket: () => Promise.reject(new Error('400 - INVALID_REMOTE')),
+      now: () => TEST_NOW,
+      idGenerator: () => {
+        idSeq += 1;
+        return `id-${String(idSeq)}`;
+      },
+    });
+    const reqCtx = { installContext: CTX_A.installationId, accountId: CTX_A.accountId };
+
+    const decision = {
+      id: 'dec-bb-fallback',
+      title: 'Use PostgreSQL only',
+      summary: 'No MongoDB.',
+      status: 'approved' as const,
+      sourceType: 'manual' as const,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    const constraint = {
+      id: 'con-bb-1',
+      decisionId: decision.id,
+      statement: 'Services must not import mongodb.',
+      category: 'dependency' as const,
+      severity: 'must' as const,
+      checkability: 'deterministic' as const,
+      rulePattern: { kind: 'forbidden_import' as const, pattern: 'mongodb' },
+      approvalStatus: 'approved' as const,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+
+    await handlers.saveDecision({ payload: { decision, constraints: [constraint] }, context: reqCtx });
+    await handlers.linkJiraIssue({
+      payload: {
+        decisionId: decision.id,
+        issueKey: 'KAN-1',
+        url: 'https://test.atlassian.net/browse/KAN-1',
+      },
+      context: reqCtx,
+    });
+    await handlers.linkBitbucketPR({
+      payload: {
+        decisionId: decision.id,
+        prUrl: 'https://bitbucket.org/aastha/decisiontrace-evidence-demo/pull-requests/1',
+      },
+      context: reqCtx,
+    });
+
+    const noEvidenceAudit = await handlers.runAudit({
+      payload: { decisionId: decision.id },
+      context: reqCtx,
+    });
+    expect(noEvidenceAudit.ok).toBe(true);
+    if (!noEvidenceAudit.ok) return;
+    expect(noEvidenceAudit.data.auditRun.status).toBe('completed_with_warnings');
+    expect(noEvidenceAudit.data.findings[0]?.findingType).toBe('missing_evidence');
+    expect(noEvidenceAudit.data.findings[0]?.requiresHumanReview).toBe(true);
+    expect(noEvidenceAudit.data.findings.some((f) => f.findingType === 'confirmed_drift')).toBe(
+      false,
+    );
+
+    // Now add manual fallback evidence for a second decision and verify manual_fallback provenance
+    const dec2 = { ...decision, id: 'dec-bb-manual' };
+    const con2 = { ...constraint, id: 'con-bb-2', decisionId: dec2.id };
+    await handlers.saveDecision({ payload: { decision: dec2, constraints: [con2] }, context: reqCtx });
+    await handlers.linkJiraIssue({
+      payload: {
+        decisionId: dec2.id,
+        issueKey: 'KAN-1',
+        url: 'https://test.atlassian.net/browse/KAN-1',
+      },
+      context: reqCtx,
+    });
+    await handlers.linkBitbucketPR({
+      payload: {
+        decisionId: dec2.id,
+        prUrl: 'https://bitbucket.org/aastha/decisiontrace-evidence-demo/pull-requests/1',
+        manualEvidence: {
+          filePath: 'architecture-test-fixtures/mongodb-drift/MongoPersistenceAdapter.ts',
+          excerpt: 'import { MongoClient, Db } from "mongodb";',
+          note: 'Manual PR #1 diff fallback',
+        },
+      },
+      context: reqCtx,
+    });
+
+    const manualAudit = await handlers.runAudit({
+      payload: { decisionId: dec2.id },
+      context: reqCtx,
+    });
+    expect(manualAudit.ok).toBe(true);
+    if (!manualAudit.ok) return;
+    const evValues = Object.values(manualAudit.data.evidenceProvenance);
+    expect(evValues).toContain('manual_fallback');
+    expect(manualAudit.data.findings[0]?.findingType).toBe('confirmed_drift');
+  });
+
+  it('enforces admin auth, installation isolation, Bearer auth, revoked-token fallback, and zero secret leakage for Bitbucket tokens', async () => {
+    const repo = new ForgeKvsRepository(createInMemoryKvsClient());
+    let capturedAuthHeader: string | undefined;
+    let simulateRevoked = false;
+    let idSeq = 0;
+
+    const handlersNonAdmin = createDecisionTraceHandlers({
+      repository: repo,
+      requestJira: () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ permissions: { ADMINISTER: { havePermission: false } } }),
+        }),
+    });
+
+    const nonAdminSave = await handlersNonAdmin.saveBitbucketToken({
+      payload: { token: 'synthetic-bb-repo-token-123456' },
+      context: { installContext: CTX_A.installationId, accountId: CTX_A.accountId },
+    });
+    expect(nonAdminSave).toEqual({
+      ok: false,
+      error: {
+        code: 'FORGE_PERMISSION_DENIED',
+        message: 'Jira administrator permission (ADMINISTER) is required to manage Bitbucket credentials',
+      },
+    });
+
+    const nonAdminClear = await handlersNonAdmin.clearBitbucketToken({
+      payload: {},
+      context: { installContext: CTX_A.installationId, accountId: CTX_A.accountId },
+    });
+    expect(nonAdminClear.ok).toBe(false);
+
+    const secretToken = 'synthetic-bb-repo-token-123456';
+    const handlersAdmin = createDecisionTraceHandlers({
+      repository: repo,
+      checkIsAdmin: () => Promise.resolve(true),
+      now: () => TEST_NOW,
+      idGenerator: () => {
+        idSeq += 1;
+        return `id-${String(idSeq)}`;
+      },
+      requestBitbucket: (url, init) => {
+        capturedAuthHeader = init?.headers?.Authorization;
+        if (simulateRevoked) {
+          return Promise.resolve({
+            ok: false,
+            status: 401,
+            json: () => Promise.resolve({}),
+            text: () => Promise.resolve(''),
+          });
+        }
+        if (url.endsWith('/diffstat')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve({
+                values: [{ status: 'added', new: { path: 'src/mongo.ts' }, lines_added: 4, lines_removed: 0 }],
+              }),
+            text: () => Promise.resolve(''),
+          });
+        }
+        if (url.endsWith('/diff')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve({}),
+            text: () => Promise.resolve("diff --git a/src/mongo.ts b/src/mongo.ts\n+import { MongoClient } from 'mongodb';\n"),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              id: 1,
+              title: 'KAN-1: Test potential MongoDB architecture drift',
+              state: 'OPEN',
+              links: { html: { href: 'https://bitbucket.org/aastha/decisiontrace-evidence-demo/pull-requests/1' } },
+            }),
+          text: () => Promise.resolve(''),
+        });
+      },
+    });
+
+    const ctxA = { installContext: CTX_A.installationId, accountId: CTX_A.accountId };
+    const ctxB = { installContext: CTX_B.installationId, accountId: CTX_B.accountId };
+
+    const savedTokenRes = await handlersAdmin.saveBitbucketToken({
+      payload: { token: secretToken },
+      context: ctxA,
+    });
+    expect(savedTokenRes).toEqual({
+      ok: true,
+      data: { configured: true, updatedAt: TEST_NOW, updatedBy: CTX_A.accountId },
+    });
+    expect(JSON.stringify(savedTokenRes)).not.toContain(secretToken);
+
+    // Installation isolation: CTX_B still sees configured: false
+    const statusB = await handlersAdmin.getBitbucketAuthStatus({ payload: {}, context: ctxB });
+    expect(statusB).toEqual({ ok: true, data: { configured: false } });
+
+    // Setup approved decision + Jira + Bitbucket PR in CTX_A
+    const decision = {
+      id: 'dec-priv-bb',
+      title: 'Use PostgreSQL',
+      summary: 'No MongoDB',
+      status: 'approved' as const,
+      sourceType: 'manual' as const,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    const constraint = {
+      id: 'con-priv-1',
+      decisionId: decision.id,
+      statement: 'Must not import mongodb',
+      category: 'dependency' as const,
+      severity: 'must' as const,
+      checkability: 'deterministic' as const,
+      rulePattern: { kind: 'forbidden_import' as const, pattern: 'mongodb' },
+      approvalStatus: 'approved' as const,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    await handlersAdmin.saveDecision({ payload: { decision, constraints: [constraint] }, context: ctxA });
+    await handlersAdmin.linkJiraIssue({
+      payload: { decisionId: decision.id, issueKey: 'KAN-1', url: 'https://test.atlassian.net/browse/KAN-1' },
+      context: ctxA,
+    });
+    await handlersAdmin.linkBitbucketPR({
+      payload: {
+        decisionId: decision.id,
+        prUrl: 'https://bitbucket.org/aastha/decisiontrace-evidence-demo/pull-requests/1',
+      },
+      context: ctxA,
+    });
+
+    const okAudit = await handlersAdmin.runAudit({
+      payload: { decisionId: decision.id },
+      context: ctxA,
+    });
+    expect(okAudit.ok).toBe(true);
+    if (!okAudit.ok) return;
+    expect(capturedAuthHeader).toBe(`Bearer ${secretToken}`);
+    expect(okAudit.data.auditRun.status).toBe('completed');
+    expect(okAudit.data.findings[0]?.findingType).toBe('confirmed_drift');
+    expect(JSON.stringify(okAudit)).not.toContain(secretToken);
+
+    // Revoked token -> 401 -> missing_evidence + human_review, never confirmed_drift
+    simulateRevoked = true;
+    const revokedAudit = await handlersAdmin.runAudit({
+      payload: { decisionId: decision.id },
+      context: ctxA,
+    });
+    expect(revokedAudit.ok).toBe(true);
+    if (!revokedAudit.ok) return;
+    expect(revokedAudit.data.auditRun.status).toBe('completed_with_warnings');
+    expect(revokedAudit.data.bitbucketLimitations[0]).toContain('HTTP 401');
+    expect(revokedAudit.data.findings[0]?.findingType).toBe('missing_evidence');
+    expect(revokedAudit.data.findings[0]?.requiresHumanReview).toBe(true);
+    expect(JSON.stringify(revokedAudit)).not.toContain(secretToken);
+
+    // Clear token
+    const cleared = await handlersAdmin.clearBitbucketToken({ payload: {}, context: ctxA });
+    expect(cleared).toEqual({ ok: true, data: { configured: false } });
   });
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import api, { route } from '@forge/api';
 import Resolver from '@forge/resolver';
 import { z } from 'zod';
 import {
@@ -19,7 +20,7 @@ import {
 } from '../domain';
 import {
   parseBitbucketPrUrl,
-  type RequestBitbucketFn,
+  type FetchBitbucketFn,
 } from '../integrations/bitbucketAdapter';
 import {
   fetchConfluencePage,
@@ -33,6 +34,7 @@ import {
 import { executeDecisionAudit } from '../services/auditService';
 import { ForgeKvsRepository } from '../storage/forgeKvsRepository';
 import type {
+  BitbucketAuthStatus,
   DecisionTraceRepository,
   InstallationContext,
 } from '../storage/repository';
@@ -41,7 +43,8 @@ export interface ResolverDependencies {
   repository: DecisionTraceRepository;
   requestConfluence?: RequestConfluenceFn;
   requestJira?: RequestJiraFn;
-  requestBitbucket?: RequestBitbucketFn;
+  requestBitbucket?: FetchBitbucketFn;
+  checkIsAdmin?: (ctx: InstallationContext) => Promise<boolean>;
   now?: () => string;
   idGenerator?: () => string;
 }
@@ -121,6 +124,27 @@ const UpdateFindingStatusInputSchema = z.object({
   action: HumanReviewActionTypeSchema,
   comment: z.string().trim().min(1).max(1000).optional(),
 });
+
+const SaveBitbucketTokenInputSchema = z.object({
+  token: z.string().trim().min(10, 'Token is too short').max(512, 'Token exceeds max length'),
+});
+
+interface JiraMyPermissionsPayload {
+  permissions?: {
+    ADMINISTER?: {
+      havePermission?: boolean;
+    };
+  };
+}
+
+async function defaultCheckIsAdmin(requestJiraFn: RequestJiraFn): Promise<boolean> {
+  const response = await requestJiraFn(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+  if (!response.ok) {
+    return false;
+  }
+  const payload = (await response.json()) as JiraMyPermissionsPayload;
+  return payload.permissions?.ADMINISTER?.havePermission === true;
+}
 
 function extractInstallationContext(req: ForgeRequestLike): InstallationContext {
   const installationId = req.context?.installContext ?? req.context?.cloudId;
@@ -248,6 +272,9 @@ export interface DecisionTraceHandlers {
       potentialDriftCount: number;
     }>
   >;
+  getBitbucketAuthStatus: (req: ForgeRequestLike) => Promise<ResolverResponse<BitbucketAuthStatus>>;
+  saveBitbucketToken: (req: ForgeRequestLike) => Promise<ResolverResponse<BitbucketAuthStatus>>;
+  clearBitbucketToken: (req: ForgeRequestLike) => Promise<ResolverResponse<BitbucketAuthStatus>>;
 }
 
 /**
@@ -265,6 +292,19 @@ export function createDecisionTraceHandlers(
       return { ok: true, data };
     } catch (err) {
       return toStructuredError(err);
+    }
+  }
+
+  async function requireAdmin(ctx: InstallationContext): Promise<void> {
+    const isAdmin = deps.checkIsAdmin
+      ? await deps.checkIsAdmin(ctx)
+      : await defaultCheckIsAdmin(deps.requestJira ?? ((url) => api.asUser().requestJira(url)));
+    if (!isAdmin) {
+      throw new IntegrationError(
+        'FORGE_PERMISSION_DENIED',
+        'Jira administrator permission (ADMINISTER) is required to manage Bitbucket credentials',
+        403,
+      );
     }
   }
 
@@ -615,6 +655,34 @@ export function createDecisionTraceHandlers(
             .length,
         };
       }),
+
+    getBitbucketAuthStatus: (req) =>
+      handle(async () => {
+        const ctx = extractInstallationContext(req);
+        return deps.repository.getBitbucketAuthStatus(ctx);
+      }),
+
+    saveBitbucketToken: (req) =>
+      handle(async () => {
+        const ctx = extractInstallationContext(req);
+        await requireAdmin(ctx);
+        const { token } = SaveBitbucketTokenInputSchema.parse(req.payload);
+        const now = nowFn();
+        await deps.repository.setBitbucketToken(ctx, token, now);
+        return {
+          configured: true,
+          updatedAt: now,
+          updatedBy: ctx.accountId,
+        };
+      }),
+
+    clearBitbucketToken: (req) =>
+      handle(async () => {
+        const ctx = extractInstallationContext(req);
+        await requireAdmin(ctx);
+        await deps.repository.deleteBitbucketToken(ctx);
+        return { configured: false };
+      }),
   };
 }
 
@@ -637,6 +705,9 @@ export function registerDecisionTraceResolvers(
   resolver.define('getAudit', (req) => handlers.getAudit(req));
   resolver.define('updateFindingStatus', (req) => handlers.updateFindingStatus(req));
   resolver.define('getDashboardSummary', (req) => handlers.getDashboardSummary(req));
+  resolver.define('getBitbucketAuthStatus', (req) => handlers.getBitbucketAuthStatus(req));
+  resolver.define('saveBitbucketToken', (req) => handlers.saveBitbucketToken(req));
+  resolver.define('clearBitbucketToken', (req) => handlers.clearBitbucketToken(req));
 
   return resolver.getDefinitions();
 }

@@ -16,6 +16,7 @@ import {
 import type {
   AuditLock,
   AuditSnapshot,
+  BitbucketAuthStatus,
   DecisionTraceRepository,
   InstallationContext,
   ManualEvidenceEntry,
@@ -30,6 +31,9 @@ export interface KvsClient {
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
+  getSecret<T>(key: string): Promise<T | undefined>;
+  setSecret(key: string, value: unknown): Promise<void>;
+  deleteSecret(key: string): Promise<void>;
   query(): {
     where(field: 'key', condition: ReturnType<typeof WhereConditions.beginsWith>): {
       limit(limit: number): {
@@ -325,5 +329,46 @@ export class ForgeKvsRepository implements DecisionTraceRepository {
     if (existing?.lockId === lockId) {
       await this.store.delete(key);
     }
+  }
+
+  async getBitbucketAuthStatus(ctx: InstallationContext): Promise<BitbucketAuthStatus> {
+    const statusKey = scopedKey(ctx, 'config', 'bitbucket_auth');
+    const status = await this.store.get<BitbucketAuthStatus>(statusKey);
+    if (status?.configured) {
+      return status;
+    }
+    const secret = await this.store.getSecret<{ token?: string }>(
+      scopedKey(ctx, 'secret', 'bitbucket_token'),
+    );
+    return { configured: Boolean(secret?.token) };
+  }
+
+  async getBitbucketToken(ctx: InstallationContext): Promise<string | null> {
+    const secret = await this.store.getSecret<{ token?: string }>(
+      scopedKey(ctx, 'secret', 'bitbucket_token'),
+    );
+    return secret?.token && secret.token.trim().length > 0 ? secret.token : null;
+  }
+
+  async setBitbucketToken(
+    ctx: InstallationContext,
+    token: string,
+    updatedAt: string,
+  ): Promise<void> {
+    const cleaned = token.trim();
+    if (!cleaned) {
+      throw new Error('Bitbucket token cannot be empty');
+    }
+    await this.store.setSecret(scopedKey(ctx, 'secret', 'bitbucket_token'), { token: cleaned });
+    await this.store.set(scopedKey(ctx, 'config', 'bitbucket_auth'), {
+      configured: true,
+      updatedAt,
+      updatedBy: ctx.accountId,
+    } satisfies BitbucketAuthStatus);
+  }
+
+  async deleteBitbucketToken(ctx: InstallationContext): Promise<void> {
+    await this.store.deleteSecret(scopedKey(ctx, 'secret', 'bitbucket_token'));
+    await this.store.delete(scopedKey(ctx, 'config', 'bitbucket_auth'));
   }
 }

@@ -1,4 +1,4 @@
-import api, { route, type Route } from '@forge/api';
+import { fetch } from '@forge/api';
 import { EvidenceReferenceSchema, type EvidenceReference } from '../domain';
 import { IntegrationError } from './errors';
 
@@ -9,8 +9,8 @@ export interface BitbucketResponseLike {
   text(): Promise<string>;
 }
 
-export type RequestBitbucketFn = (
-  url: Route,
+export type FetchBitbucketFn = (
+  url: string,
   init?: { headers?: Record<string, string> },
 ) => Promise<BitbucketResponseLike>;
 
@@ -35,7 +35,9 @@ export interface BitbucketRetrievalResult {
   limitationReason?: string;
 }
 
+const BITBUCKET_API_BASE = 'https://api.bitbucket.org/2.0';
 const MAX_DIFF_EXCERPT_CHARS = 2000;
+const MAX_DIFFSTAT_PAGES = 5;
 
 /**
  * Parses and validates a Bitbucket Cloud pull request URL.
@@ -83,14 +85,17 @@ interface BitbucketPrApiPayload {
   };
 }
 
+interface BitbucketDiffstatEntry {
+  status?: string;
+  new?: { path?: string };
+  old?: { path?: string };
+  lines_added?: number;
+  lines_removed?: number;
+}
+
 interface BitbucketDiffstatPayload {
-  values?: Array<{
-    status?: string;
-    new?: { path?: string };
-    old?: { path?: string };
-    lines_added?: number;
-    lines_removed?: number;
-  }>;
+  values?: BitbucketDiffstatEntry[];
+  next?: string;
 }
 
 /**
@@ -129,25 +134,88 @@ export function extractBoundedDiffEvidence(
   return evidenceList;
 }
 
+function buildBitbucketHeaders(
+  accept: string,
+  bearerToken?: string,
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: accept };
+  const trimmed = bearerToken?.trim();
+  if (trimmed) {
+    headers.Authorization = `Bearer ${trimmed}`;
+  }
+  return headers;
+}
+
+function formatLimitationForStatus(
+  stage: string,
+  status: number,
+  hasToken: boolean,
+): string {
+  if (status === 401 || status === 403) {
+    return hasToken
+      ? `Bitbucket ${stage} authentication failed (HTTP ${String(status)}). Verify the Repository Access Token is active and has Repositories: Read and Pull requests: Read permissions.`
+      : `Bitbucket ${stage} access denied (HTTP ${String(status)}). Configure a read-only Repository Access Token or supply manual PR evidence.`;
+  }
+  if (status === 404) {
+    return hasToken
+      ? `Bitbucket ${stage} returned HTTP 404. Verify the PR URL and that the Repository Access Token belongs to this repository.`
+      : `Bitbucket ${stage} returned HTTP 404 (not found or private repository without credentials). Configure a read-only Repository Access Token or supply manual PR evidence.`;
+  }
+  return `Bitbucket ${stage} returned HTTP ${String(status)}. Supply manual PR evidence if needed.`;
+}
+
+async function fetchDiffstatEntries(
+  initialUrl: string,
+  fetchFn: FetchBitbucketFn,
+  bearerToken?: string,
+): Promise<BitbucketDiffstatEntry[]> {
+  const entries: BitbucketDiffstatEntry[] = [];
+  let nextUrl: string | undefined = initialUrl;
+  let page = 0;
+
+  while (nextUrl && page < MAX_DIFFSTAT_PAGES) {
+    page += 1;
+    const response = await fetchFn(nextUrl, {
+      headers: buildBitbucketHeaders('application/json', bearerToken),
+    });
+    if (!response.ok) {
+      break;
+    }
+    const payload = (await response.json()) as BitbucketDiffstatPayload;
+    if (Array.isArray(payload.values)) {
+      entries.push(...payload.values);
+    }
+    nextUrl =
+      typeof payload.next === 'string' && payload.next.startsWith(`${BITBUCKET_API_BASE}/`)
+        ? payload.next
+        : undefined;
+  }
+
+  return entries;
+}
+
 /**
- * Retrieves Bitbucket Cloud PR metadata, diffstat, and diff via Forge requestBitbucket.
+ * Retrieves Bitbucket Cloud PR metadata, diffstat (paginated), and diff via @forge/api fetch
+ * against api.bitbucket.org (declared in permissions.external.fetch.backend).
  * If Bitbucket access/permissions are unavailable, returns available: false with an explicit
  * limitationReason so callers can fall back to manually supplied evidence without faking data.
  */
 export async function fetchBitbucketPrEvidence(
   prUrl: string,
   retrievedAt: string,
-  requestFn: RequestBitbucketFn = (url, init) => api.asUser().requestBitbucket(url, init),
+  fetchFn: FetchBitbucketFn = (url, init) => fetch(url, init),
+  bearerToken?: string,
 ): Promise<BitbucketRetrievalResult> {
   const parsed = parseBitbucketPrUrl(prUrl);
   const { workspaceSlug, repositorySlug, pullRequestId, normalizedUrl } = parsed;
+  const prBaseUrl = `${BITBUCKET_API_BASE}/repositories/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(repositorySlug)}/pullrequests/${encodeURIComponent(pullRequestId)}`;
+  const hasToken = Boolean(bearerToken?.trim());
 
   let metaResponse: BitbucketResponseLike;
   try {
-    metaResponse = await requestFn(
-      route`/repositories/${workspaceSlug}/${repositorySlug}/pullrequests/${pullRequestId}`,
-      { headers: { Accept: 'application/json' } },
-    );
+    metaResponse = await fetchFn(prBaseUrl, {
+      headers: buildBitbucketHeaders('application/json', bearerToken),
+    });
   } catch (err) {
     return {
       available: false,
@@ -163,7 +231,7 @@ export async function fetchBitbucketPrEvidence(
     return {
       available: false,
       evidence: [],
-      limitationReason: `Bitbucket PR metadata request returned HTTP ${String(metaResponse.status)}. Verify Bitbucket scopes/authorization or supply manual PR evidence.`,
+      limitationReason: formatLimitationForStatus('PR metadata', metaResponse.status, hasToken),
     };
   }
 
@@ -186,45 +254,55 @@ export async function fetchBitbucketPrEvidence(
     }),
   ];
 
-  const diffstatResponse = await requestFn(
-    route`/repositories/${workspaceSlug}/${repositorySlug}/pullrequests/${pullRequestId}/diffstat`,
-    { headers: { Accept: 'application/json' } },
+  const diffstatEntries = await fetchDiffstatEntries(
+    `${prBaseUrl}/diffstat`,
+    fetchFn,
+    bearerToken,
   );
+  const filesSummary = diffstatEntries
+    .map((entry) => {
+      const path = entry.new?.path ?? entry.old?.path ?? 'unknown';
+      return `${entry.status ?? 'modified'}: ${path} (+${String(entry.lines_added ?? 0)}/-${String(entry.lines_removed ?? 0)})`;
+    })
+    .join('\n')
+    .slice(0, MAX_DIFF_EXCERPT_CHARS);
 
-  if (diffstatResponse.ok) {
-    const diffstatJson = (await diffstatResponse.json()) as BitbucketDiffstatPayload;
-    const filesSummary = (diffstatJson.values ?? [])
-      .map((entry) => {
-        const path = entry.new?.path ?? entry.old?.path ?? 'unknown';
-        return `${entry.status ?? 'modified'}: ${path} (+${String(entry.lines_added ?? 0)}/-${String(entry.lines_removed ?? 0)})`;
-      })
-      .join('\n')
-      .slice(0, MAX_DIFF_EXCERPT_CHARS);
-
-    if (filesSummary) {
-      evidence.push(
-        EvidenceReferenceSchema.parse({
-          id: `bb-files-${pullRequestId}`,
-          sourceType: 'bitbucket_pr_files',
-          sourceId: `pr-${pullRequestId}`,
-          sourceUrl: metadata.url,
-          excerpt: filesSummary,
-          retrievedAt,
-        }),
-      );
-    }
+  if (filesSummary) {
+    evidence.push(
+      EvidenceReferenceSchema.parse({
+        id: `bb-files-${pullRequestId}`,
+        sourceType: 'bitbucket_pr_files',
+        sourceId: `pr-${pullRequestId}`,
+        sourceUrl: metadata.url,
+        excerpt: filesSummary,
+        retrievedAt,
+      }),
+    );
   }
 
-  const diffResponse = await requestFn(
-    route`/repositories/${workspaceSlug}/${repositorySlug}/pullrequests/${pullRequestId}/diff`,
-  );
+  let diffResponse: BitbucketResponseLike;
+  try {
+    diffResponse = await fetchFn(`${prBaseUrl}/diff`, {
+      headers: buildBitbucketHeaders('text/plain', bearerToken),
+    });
+  } catch (err) {
+    return {
+      available: false,
+      metadata,
+      evidence,
+      limitationReason:
+        err instanceof Error
+          ? `Bitbucket PR diff unavailable: ${err.message}. Partial metadata retrieved; supply manual diff evidence if needed.`
+          : 'Bitbucket PR diff unavailable. Partial metadata retrieved; supply manual diff evidence if needed.',
+    };
+  }
 
   if (!diffResponse.ok) {
     return {
       available: false,
       metadata,
       evidence,
-      limitationReason: `Bitbucket PR diff endpoint returned HTTP ${String(diffResponse.status)}. Partial metadata retrieved; supply manual diff evidence if needed.`,
+      limitationReason: `${formatLimitationForStatus('PR diff', diffResponse.status, hasToken)} Partial metadata retrieved.`,
     };
   }
 

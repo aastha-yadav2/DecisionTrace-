@@ -1,6 +1,7 @@
 import { useState, type SyntheticEvent } from 'react';
 import type {
   ArchitectureConstraint,
+  BitbucketAuthStatus,
   ConstraintApprovalStatus,
   DecisionDetailData,
   JiraIssueSummary,
@@ -11,6 +12,9 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState } from '../ui/Primitives
 export interface DecisionDetailProps {
   detail: DecisionDetailData | null;
   loading: boolean;
+  bitbucketAuthStatus: BitbucketAuthStatus | null;
+  onSaveBitbucketToken: (token: string) => Promise<void>;
+  onClearBitbucketToken: () => Promise<void>;
   onApproveDecision: () => Promise<void>;
   onAddConstraint: (input: {
     statement: string;
@@ -38,6 +42,9 @@ export interface DecisionDetailProps {
 export function DecisionDetail({
   detail,
   loading,
+  bitbucketAuthStatus,
+  onSaveBitbucketToken,
+  onClearBitbucketToken,
   onApproveDecision,
   onAddConstraint,
   onApproveConstraint,
@@ -79,6 +86,10 @@ export function DecisionDetail({
     useState<NonNullable<ArchitectureConstraint['rulePattern']>['kind']>('forbidden_import');
   const [rulePatternValue, setRulePatternValue] = useState('');
   const [addingConstraint, setAddingConstraint] = useState(false);
+
+  const [bitbucketTokenInput, setBitbucketTokenInput] = useState('');
+  const [savingToken, setSavingToken] = useState(false);
+  const [clearingToken, setClearingToken] = useState(false);
 
   if (loading) {
     return (
@@ -217,6 +228,29 @@ export function DecisionDetail({
       setRulePatternValue('');
     } finally {
       setAddingConstraint(false);
+    }
+  }
+
+  async function handleSaveTokenSubmit(e: SyntheticEvent) {
+    e.preventDefault();
+    const token = bitbucketTokenInput.trim();
+    if (!token || savingToken) return;
+    setSavingToken(true);
+    try {
+      await onSaveBitbucketToken(token);
+      setBitbucketTokenInput('');
+    } finally {
+      setSavingToken(false);
+    }
+  }
+
+  async function handleClearTokenClick() {
+    if (clearingToken) return;
+    setClearingToken(true);
+    try {
+      await onClearBitbucketToken();
+    } finally {
+      setClearingToken(false);
     }
   }
 
@@ -680,6 +714,54 @@ export function DecisionDetail({
               </li>
             ))}
           </ul>
+
+          <div className="mt-5 border-t border-slate-200 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-slate-900">
+                Bitbucket Repository Access (Admin Only)
+              </h4>
+              <Badge tone={bitbucketAuthStatus?.configured ? 'emerald' : 'neutral'}>
+                {bitbucketAuthStatus?.configured ? 'Token Configured' : 'Not Configured'}
+              </Badge>
+            </div>
+            <p className="mt-1 text-xs text-slate-600">
+              Store a read-only Bitbucket Repository Access Token (Repositories: Read, Pull requests:
+              Read) encrypted in Forge KVS Secret Store for private PR diff retrieval.
+            </p>
+            <form
+              onSubmit={(e) => { void handleSaveTokenSubmit(e); }}
+              className="mt-2.5 flex flex-wrap gap-2"
+            >
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label="Bitbucket Repository Access Token"
+                value={bitbucketTokenInput}
+                onChange={(e) => { setBitbucketTokenInput(e.target.value); }}
+                placeholder="Paste read-only Repository Access Token..."
+                className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                loading={savingToken}
+                disabled={bitbucketTokenInput.trim().length < 10}
+              >
+                Save Token
+              </Button>
+              {bitbucketAuthStatus?.configured && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={clearingToken}
+                  onClick={() => { void handleClearTokenClick(); }}
+                >
+                  Remove Token
+                </Button>
+              )}
+            </form>
+          </div>
         </Card>
       </div>
 

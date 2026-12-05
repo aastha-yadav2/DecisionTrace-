@@ -3,6 +3,7 @@ import type {
   ArchitectureDecision,
   AuditFinding,
   AuditRun,
+  BitbucketAuthStatus,
   DashboardSummary,
   DecisionDetailData,
   GetAuditResult,
@@ -67,6 +68,9 @@ export interface DecisionTraceClient {
     comment?: string;
   }): Promise<{ finding: AuditFinding; reviewAction: HumanReviewAction }>;
   getDashboardSummary(): Promise<DashboardSummary>;
+  getBitbucketAuthStatus(): Promise<BitbucketAuthStatus>;
+  saveBitbucketToken(token: string): Promise<BitbucketAuthStatus>;
+  clearBitbucketToken(): Promise<BitbucketAuthStatus>;
 }
 
 export type InvokeFn = (functionKey: string, payload?: unknown) => Promise<unknown>;
@@ -151,6 +155,18 @@ export function createForgeBridgeClient(invokeFn: InvokeFn = defaultInvoke): Dec
     async getDashboardSummary() {
       const res = await invokeFn('getDashboardSummary', {});
       return unwrapEnvelope(res) as DashboardSummary;
+    },
+    async getBitbucketAuthStatus() {
+      const res = await invokeFn('getBitbucketAuthStatus', {});
+      return unwrapEnvelope(res) as BitbucketAuthStatus;
+    },
+    async saveBitbucketToken(token) {
+      const res = await invokeFn('saveBitbucketToken', { token });
+      return unwrapEnvelope(res) as BitbucketAuthStatus;
+    },
+    async clearBitbucketToken() {
+      const res = await invokeFn('clearBitbucketToken', {});
+      return unwrapEnvelope(res) as BitbucketAuthStatus;
     },
   };
 }
@@ -326,6 +342,7 @@ export function createDemoClient(): DecisionTraceClient {
   ]);
 
   const findingsById = new Map<string, AuditFinding>([[initialFinding.id, initialFinding]]);
+  let demoBitbucketAuth: BitbucketAuthStatus = { configured: false };
 
   return {
     isDemo: true,
@@ -585,6 +602,22 @@ export function createDemoClient(): DecisionTraceClient {
         confirmedDriftCount: openFindings.filter((f) => f.findingType === 'confirmed_drift').length,
         potentialDriftCount: openFindings.filter((f) => f.findingType === 'potential_drift').length,
       });
+    },
+    getBitbucketAuthStatus: () => Promise.resolve(demoBitbucketAuth),
+    saveBitbucketToken: (token) => {
+      if (!token.trim()) {
+        return Promise.reject(new ResolverClientError('VALIDATION_ERROR', 'Token is required'));
+      }
+      demoBitbucketAuth = {
+        configured: true,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'demo-architect',
+      };
+      return Promise.resolve(demoBitbucketAuth);
+    },
+    clearBitbucketToken: () => {
+      demoBitbucketAuth = { configured: false };
+      return Promise.resolve(demoBitbucketAuth);
     },
   };
 }

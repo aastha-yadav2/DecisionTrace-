@@ -8,7 +8,7 @@ import {
 } from '../domain';
 import {
   fetchBitbucketPrEvidence,
-  type RequestBitbucketFn,
+  type FetchBitbucketFn,
 } from '../integrations/bitbucketAdapter';
 import { IntegrationError } from '../integrations/errors';
 import type {
@@ -19,7 +19,7 @@ import type {
 
 export interface RunAuditDeps {
   repository: DecisionTraceRepository;
-  requestBitbucket?: RequestBitbucketFn;
+  requestBitbucket?: FetchBitbucketFn;
   now?: () => string;
   idGenerator?: () => string;
 }
@@ -91,11 +91,14 @@ export async function executeDecisionAudit(
     const bitbucketLimitations: string[] = [];
 
     const prLinks = traceLinksPage.items.filter((link) => link.targetType === 'bitbucket_pr');
+    const bearerToken =
+      prLinks.length > 0 ? await deps.repository.getBitbucketToken(ctx) : null;
     for (const prLink of prLinks) {
       const bbResult = await fetchBitbucketPrEvidence(
         prLink.url,
         startedAt,
         deps.requestBitbucket,
+        bearerToken ?? undefined,
       );
       for (const item of bbResult.evidence) {
         collectedEvidence.push(item);

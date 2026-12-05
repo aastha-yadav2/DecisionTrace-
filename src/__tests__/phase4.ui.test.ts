@@ -72,6 +72,9 @@ describe('Phase 4: UI Forge Bridge Client (mocked invoke)', () => {
     await client.runAudit('dec-1');
     await client.getAudit('audit-1');
     await client.updateFindingStatus({ findingId: 'find-1', action: 'accept' });
+    await client.getBitbucketAuthStatus();
+    await client.saveBitbucketToken('synthetic-token-123456');
+    await client.clearBitbucketToken();
 
     expect(calls.map((c) => c.fn)).toEqual([
       'health',
@@ -87,6 +90,9 @@ describe('Phase 4: UI Forge Bridge Client (mocked invoke)', () => {
       'runAudit',
       'getAudit',
       'updateFindingStatus',
+      'getBitbucketAuthStatus',
+      'saveBitbucketToken',
+      'clearBitbucketToken',
     ]);
   });
 

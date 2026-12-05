@@ -15,6 +15,7 @@ import type {
   ArchitectureConstraint,
   ArchitectureDecision,
   AuditRun,
+  BitbucketAuthStatus,
   ConstraintApprovalStatus,
   DashboardSummary,
   DecisionDetailData,
@@ -67,6 +68,7 @@ export function App() {
   });
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [bitbucketAuthStatus, setBitbucketAuthStatus] = useState<BitbucketAuthStatus | null>(null);
   const [decisions, setDecisions] = useState<ArchitectureDecision[]>([]);
   const [traceLinksByDecision, setTraceLinksByDecision] = useState<Record<string, TraceLink[]>>(
     {},
@@ -93,12 +95,14 @@ export function App() {
           : `Connected to ${health.service} (${health.status}).`,
       });
 
-      const [nextSummary, listPage] = await Promise.all([
+      const [nextSummary, listPage, nextBbAuth] = await Promise.all([
         client.getDashboardSummary(),
         client.listDecisions({ limit: 50 }),
+        client.getBitbucketAuthStatus(),
       ]);
       setSummary(nextSummary);
       setDecisions(listPage.items);
+      setBitbucketAuthStatus(nextBbAuth);
 
       const details = await Promise.all(
         listPage.items.slice(0, 20).map((d) => client.getDecision(d.id).catch(() => null)),
@@ -368,6 +372,32 @@ export function App() {
     }
   }
 
+  async function handleSaveBitbucketToken(token: string) {
+    try {
+      const nextStatus = await client.saveBitbucketToken(token);
+      setBitbucketAuthStatus(nextStatus);
+      setFeedback({
+        tone: 'success',
+        message: 'Bitbucket Repository Access Token stored securely in Forge Secret Store.',
+      });
+    } catch (err) {
+      setFeedback({ tone: 'error', title: 'Token save failed', message: formatError(err) });
+    }
+  }
+
+  async function handleClearBitbucketToken() {
+    try {
+      const nextStatus = await client.clearBitbucketToken();
+      setBitbucketAuthStatus(nextStatus);
+      setFeedback({
+        tone: 'success',
+        message: 'Bitbucket Repository Access Token removed from Forge Secret Store.',
+      });
+    } catch (err) {
+      setFeedback({ tone: 'error', title: 'Token removal failed', message: formatError(err) });
+    }
+  }
+
   async function handleRunAudit() {
     if (!selectedDecisionId) return;
     try {
@@ -491,6 +521,7 @@ export function App() {
             recentAudits={allAuditRuns}
             traceLinksByDecision={traceLinksByDecision}
             bridgeStatus={bridgeStatus}
+            bitbucketAuthStatus={bitbucketAuthStatus}
             isDemo={useDemoMode}
             loading={loadingOverview}
             onSelectDecision={openDecision}
@@ -514,6 +545,9 @@ export function App() {
           <DecisionDetail
             detail={decisionDetail}
             loading={loadingDetail}
+            bitbucketAuthStatus={bitbucketAuthStatus}
+            onSaveBitbucketToken={handleSaveBitbucketToken}
+            onClearBitbucketToken={handleClearBitbucketToken}
             onApproveDecision={handleApproveDecision}
             onAddConstraint={handleAddConstraint}
             onApproveConstraint={handleApproveConstraint}

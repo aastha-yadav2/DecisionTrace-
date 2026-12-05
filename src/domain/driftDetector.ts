@@ -74,6 +74,54 @@ function containsImportReference(excerpt: string, packageOrModule: string): bool
   return importRegex.test(excerpt);
 }
 
+const PERSISTENCE_TECH_FAMILIES: Record<string, readonly string[]> = {
+  postgresql: ['postgresql', 'postgres', 'pg-pool', 'node-postgres'],
+  mongodb: ['mongodb', 'mongoclient', 'mongoose'],
+  mysql: ['mysql2', 'mysql', 'mariadb'],
+  dynamodb: ['dynamodb', 'client-dynamodb'],
+  cassandra: ['cassandra-driver', 'cassandra'],
+  sqlite: ['sqlite3', 'better-sqlite3'],
+  redis: ['ioredis', 'redis'],
+};
+
+function detectConstraintPersistenceFamilies(statement: string): string[] {
+  const lower = statement.toLowerCase();
+  return Object.entries(PERSISTENCE_TECH_FAMILIES)
+    .filter(([, tokens]) => tokens.some((token) => new RegExp(`\\b${token}\\b`).test(lower)))
+    .map(([family]) => family);
+}
+
+function isCompetingPersistenceEvidence(
+  constraint: ArchitectureConstraint,
+  item: EvidenceReference,
+): boolean {
+  const isStorageConstraint =
+    constraint.category === 'storage' ||
+    constraint.category === 'dependency' ||
+    /\b(database|persistence|storage)\b/i.test(constraint.statement);
+  if (!isStorageConstraint) {
+    return false;
+  }
+
+  // Evaluate code/file evidence only, not PR title/metadata prose.
+  if (item.sourceType !== 'bitbucket_pr_diff' && item.sourceType !== 'bitbucket_pr_files') {
+    return false;
+  }
+
+  const declaredFamilies = detectConstraintPersistenceFamilies(constraint.statement);
+  if (declaredFamilies.length === 0) {
+    return false;
+  }
+
+  const haystack = `${item.filePath ?? ''}\n${item.excerpt}`.toLowerCase();
+  return Object.entries(PERSISTENCE_TECH_FAMILIES).some(([family, tokens]) => {
+    if (declaredFamilies.includes(family)) {
+      return false;
+    }
+    return tokens.some((token) => new RegExp(`\\b${token}\\b`).test(haystack));
+  });
+}
+
 function isAmbiguousDatabaseMigrationEvidence(
   constraint: ArchitectureConstraint,
   item: EvidenceReference,
@@ -221,8 +269,10 @@ export function evaluateDecisionDrift(input: EvaluateDriftInput): EvaluateDriftR
       }
     }
 
-    const ambiguousEvidence = scopedEvidence.filter((item) =>
-      isAmbiguousDatabaseMigrationEvidence(constraint, item),
+    const ambiguousEvidence = scopedEvidence.filter(
+      (item) =>
+        isAmbiguousDatabaseMigrationEvidence(constraint, item) ||
+        isCompetingPersistenceEvidence(constraint, item),
     );
 
     if (ambiguousEvidence.length > 0) {
@@ -233,9 +283,9 @@ export function evaluateDecisionDrift(input: EvaluateDriftInput): EvaluateDriftR
           decisionId: decision.id,
           constraint,
           signalKind: 'ambiguous_evidence',
-          summary: `Ambiguous storage/migration change requires human review for "${constraint.statement}"`,
+          summary: `Potential architecture drift requires human review for "${constraint.statement}"`,
           rationale:
-            'Evidence touches migration or schema files without a deterministic violation; human review is required.',
+            'Observed PR evidence introduces migration/schema changes or a competing persistence technology without a deterministic rule violation; human review is required.',
           evidence: ambiguousEvidence,
           createdAt: now,
         }),
