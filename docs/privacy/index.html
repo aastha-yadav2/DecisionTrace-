@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Privacy Policy for DecisionTrace, an Atlassian Forge app.">
+  <title>Privacy Policy | DecisionTrace</title>
+  <style>
+    :root{color-scheme:light;--ink:#172033;--muted:#5d687b;--line:#e4e9f1;--blue:#2457d6;--bg:#f6f8fc}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    main{max-width:880px;margin:48px auto;padding:48px;background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #18233b0b}
+    h1{font-size:2.35rem;line-height:1.15;margin:.25rem 0 1rem}h2{font-size:1.25rem;margin:2rem 0 .5rem}
+    p,li{color:#344054}a{color:var(--blue)}.eyebrow{color:var(--blue);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:.78rem}
+    .meta,.notice{background:#f3f6ff;border:1px solid #dce5ff;border-radius:12px;padding:14px 18px}.meta{color:var(--muted)}
+    .notice{margin:24px 0}.notice strong{color:#172033}footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+    code{background:#f0f2f6;padding:2px 5px;border-radius:4px}@media(max-width:640px){main{margin:0;padding:28px 20px;border-radius:0;border:0}h1{font-size:1.9rem}}
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">DecisionTrace</div>
+  <h1>Privacy Policy</h1>
+  <p class="meta">Effective date: 5 December 2026 · Last updated: 5 December 2026</p>
+  <div class="notice"><strong>Before publishing:</strong> Replace <code>[SUPPORT EMAIL]</code> with an email address that you actively monitor. Review this policy against the deployed app and your actual operational practices before enabling public distribution.</div>
+
+  <p>This Privacy Policy explains how DecisionTrace, an Atlassian Forge application, handles information when an Atlassian site administrator installs or a user interacts with the app. DecisionTrace connects architecture decisions and constraints with Jira issues, Confluence pages, and Bitbucket Cloud pull requests, and records evidence-backed audit results.</p>
+
+  <h2>1. Information the app processes</h2>
+  <ul>
+    <li><strong>Architecture records:</strong> decision titles, summaries, status, source Confluence page identifiers and URLs, constraints, approval status, and timestamps.</li>
+    <li><strong>Work and code references:</strong> Jira issue keys, titles and URLs; Bitbucket workspace and repository names, pull-request identifiers and URLs; and related traceability links.</li>
+    <li><strong>Evidence and audit records:</strong> pull-request metadata, changed-file information, code-diff excerpts, manually supplied evidence, audit snapshots, findings, review comments, and timestamps.</li>
+    <li><strong>Account identifiers:</strong> Atlassian account identifiers may be stored as decision owners, constraint approvers, link creators, manual-evidence creators, Bitbucket-token administrators, and finding reviewers. These identifiers are used to attribute actions and support traceability.</li>
+    <li><strong>Integration credential:</strong> if an administrator configures private Bitbucket access, the app stores the supplied read-only Bitbucket repository access token in the Forge Secret Store. The app also stores configuration metadata, including the configuring administrator's Atlassian account identifier and update time.</li>
+  </ul>
+
+  <h2>2. How information is obtained</h2>
+  <p>DecisionTrace receives information that users enter into the app, information imported from Confluence pages, Jira issue information retrieved using the active user's Atlassian permissions, and Bitbucket pull-request information retrieved from Bitbucket Cloud. Users may also attach manual evidence excerpts.</p>
+
+  <h2>3. How information is used</h2>
+  <ul>
+    <li>To create, maintain, and display architecture decisions, constraints, and traceability links.</li>
+    <li>To compare approved architectural constraints with available pull-request evidence.</li>
+    <li>To preserve audit snapshots, findings, evidence provenance, and human-review actions.</li>
+    <li>To authenticate and retrieve private Bitbucket pull-request evidence when an administrator has configured a token.</li>
+    <li>To enforce administrator-only credential management and attribute user actions.</li>
+  </ul>
+  <p>DecisionTrace's drift checks are rule-based and evidence-driven. A potential finding is not, by itself, a definitive statement that a team or developer violated an architecture decision; human review is part of the workflow.</p>
+
+  <h2>4. Where information is processed and stored</h2>
+  <p>DecisionTrace runs on Atlassian Forge and uses Forge app storage for app records. Records are scoped by Atlassian installation. The optional Bitbucket access token is stored using the Forge Key-Value Store Secret Store APIs. Jira and Confluence requests are made through Atlassian Forge APIs in the context of the active user. When configured, Bitbucket pull-request requests are sent server-side to Bitbucket Cloud at <code>api.bitbucket.org</code>.</p>
+  <p>Information may therefore be processed by Atlassian as the hosting and platform provider and by Bitbucket when the app accesses Bitbucket resources. Their respective privacy terms also apply to their services.</p>
+
+  <h2>5. Sharing</h2>
+  <p>DecisionTrace does not provide a public feed of your architecture records. App data is used to provide the app's features within the installing Atlassian site. Information is sent to Atlassian services and, when a user links or audits a pull request, to Bitbucket Cloud as needed to fulfil that action. Do not enter secrets or unrelated personal information into decision descriptions, comments, or manual evidence.</p>
+
+  <h2>6. Security</h2>
+  <p>The app uses installation-scoped storage. Bitbucket tokens are stored through the Forge Secret Store and are not returned to the browser by the app's credential-status resolver. Saving or clearing a Bitbucket token is restricted to Jira administrators. Users should grant only the permissions needed for the linked Jira, Confluence, and Bitbucket resources and should use read-only Bitbucket token permissions.</p>
+  <p>No method of electronic storage or transmission can be guaranteed to be completely secure. Site administrators remain responsible for managing access to their Atlassian and Bitbucket environments.</p>
+
+  <h2>7. Retention and deletion</h2>
+  <p>DecisionTrace stores architecture records, evidence, audit snapshots, review actions, and integration configuration so the app can provide traceability and audit history. The current app does not publish a fixed automatic retention period for these records. The Bitbucket token can be cleared by an authorized Jira administrator from the app. For requests about app data deletion, contact the support address below; the ability to delete individual record types may depend on the app's available controls and Atlassian platform lifecycle.</p>
+
+  <h2>8. Your choices and responsibilities</h2>
+  <p>Site administrators control app installation and access to Atlassian and Bitbucket resources. Administrators can remove the optional Bitbucket token using the app's credential controls. Users should avoid submitting unnecessary personal data and should ensure they have permission to import, link, and process the content they use with DecisionTrace.</p>
+
+  <h2>9. Changes to this policy</h2>
+  <p>This policy may be updated when the app's functionality or data practices change. The latest version will be published at this page with an updated effective date.</p>
+
+  <h2>10. Contact</h2>
+  <p>For privacy questions or requests, contact: <strong>[SUPPORT EMAIL]</strong>.</p>
+
+  <footer>DecisionTrace · Privacy Policy</footer>
+</main>
+</body>
+</html>
