@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.forge/
+.env
+.env.*
+static/decisiontrace-ui/node_modules/
+static/decisiontrace-ui/dist/
+coverage/

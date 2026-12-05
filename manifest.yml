@@ -1,0 +1,25 @@
+modules:
+  jira:globalPage:
+    - key: decisiontrace-global-page
+      resource: main
+      title: DecisionTrace
+      resolver:
+        function: resolver
+  function:
+    - key: resolver
+      handler: index.handler
+
+resources:
+  - key: main
+    path: static/decisiontrace-ui/dist
+
+permissions:
+  scopes:
+    - storage:app
+    - read:page:confluence
+    - read:jira-work
+
+app:
+  id: ari:cloud:ecosystem::app/34ed3019-efab-4de1-a05f-bb235cf14242
+  runtime:
+    name: nodejs22.x
