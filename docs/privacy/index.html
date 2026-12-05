@@ -21,54 +21,54 @@
   <div class="eyebrow">DecisionTrace</div>
   <h1>Privacy Policy</h1>
   <p class="meta">Effective date: 5 December 2026 · Last updated: 5 December 2026</p>
-  <div class="notice"><strong>Before publishing:</strong> Replace <code>[SUPPORT EMAIL]</code> with an email address that you actively monitor. Review this policy against the deployed app and your actual operational practices before enabling public distribution.</div>
+  <div class="notice"><strong>Publication checklist:</strong> Replace <code>[SUPPORT EMAIL]</code> with a monitored email address before enabling public distribution. This policy describes the current app implementation and should be reviewed whenever data practices change.</div>
 
   <p>This Privacy Policy explains how DecisionTrace, an Atlassian Forge application, handles information when an Atlassian site administrator installs or a user interacts with the app. DecisionTrace connects architecture decisions and constraints with Jira issues, Confluence pages, and Bitbucket Cloud pull requests, and records evidence-backed audit results.</p>
 
-  <h2>1. Information the app processes</h2>
+  <h2>1. Information collected, stored, and processed</h2>
   <ul>
-    <li><strong>Architecture records:</strong> decision titles, summaries, status, source Confluence page identifiers and URLs, constraints, approval status, and timestamps.</li>
-    <li><strong>Work and code references:</strong> Jira issue keys, titles and URLs; Bitbucket workspace and repository names, pull-request identifiers and URLs; and related traceability links.</li>
-    <li><strong>Evidence and audit records:</strong> pull-request metadata, changed-file information, code-diff excerpts, manually supplied evidence, audit snapshots, findings, review comments, and timestamps.</li>
-    <li><strong>Account identifiers:</strong> Atlassian account identifiers may be stored as decision owners, constraint approvers, link creators, manual-evidence creators, Bitbucket-token administrators, and finding reviewers. These identifiers are used to attribute actions and support traceability.</li>
-    <li><strong>Integration credential:</strong> if an administrator configures private Bitbucket access, the app stores the supplied read-only Bitbucket repository access token in the Forge Secret Store. The app also stores configuration metadata, including the configuring administrator's Atlassian account identifier and update time.</li>
+    <li><strong>Architecture decisions and constraints:</strong> titles, summaries, statements, statuses, rule patterns, source Confluence page identifiers and URLs, approval status, and timestamps.</li>
+    <li><strong>Atlassian account identifiers:</strong> Atlassian <code>accountId</code> values are stored to attribute decision ownership, constraint approvals, trace-link creation, manual-evidence creation, finding reviews, and Bitbucket-token configuration. These identifiers may appear in decision, constraint, trace-link, manual-evidence, review-action, and integration-status records and in audit snapshots.</li>
+    <li><strong>Jira and Bitbucket references:</strong> Jira issue keys, titles and URLs; Bitbucket workspace and repository slugs, pull-request identifiers and URLs; and related traceability links.</li>
+    <li><strong>Evidence and audit records:</strong> pull-request metadata, changed-file information, bounded code-diff excerpts, manually supplied evidence excerpts, audit-run metadata, immutable audit snapshots, findings, rationales, evidence provenance, review comments, and timestamps.</li>
+    <li><strong>Optional Bitbucket credential:</strong> if an administrator configures private Bitbucket access, the app stores the supplied read-only Bitbucket Repository Access Token encrypted at rest using the Atlassian Forge Secret Store. It also stores non-secret configuration metadata such as whether a token is configured, its update time, and the configuring administrator's account identifier.</li>
   </ul>
+  <p>The app does not store Atlassian email addresses, display names, usernames, or Atlassian passwords. The optional Bitbucket repository access token is a credential supplied by an administrator; it is not an Atlassian password.</p>
 
   <h2>2. How information is obtained</h2>
-  <p>DecisionTrace receives information that users enter into the app, information imported from Confluence pages, Jira issue information retrieved using the active user's Atlassian permissions, and Bitbucket pull-request information retrieved from Bitbucket Cloud. Users may also attach manual evidence excerpts.</p>
+  <p>DecisionTrace receives information users enter into the app, information imported from Confluence pages, Jira issue information retrieved through the active user's Atlassian permissions, and Bitbucket pull-request information retrieved from Bitbucket Cloud. Users may also provide manual evidence excerpts.</p>
 
-  <h2>3. How information is used</h2>
+  <h2>3. Purposes of processing</h2>
   <ul>
     <li>To create, maintain, and display architecture decisions, constraints, and traceability links.</li>
     <li>To compare approved architectural constraints with available pull-request evidence.</li>
-    <li>To preserve audit snapshots, findings, evidence provenance, and human-review actions.</li>
-    <li>To authenticate and retrieve private Bitbucket pull-request evidence when an administrator has configured a token.</li>
-    <li>To enforce administrator-only credential management and attribute user actions.</li>
+    <li>To preserve audit history, evidence snapshots, findings, provenance, and human-review actions.</li>
+    <li>To retrieve private Bitbucket pull-request evidence when an administrator has configured a token.</li>
+    <li>To attribute user actions and restrict credential management to Jira administrators.</li>
   </ul>
-  <p>DecisionTrace's drift checks are rule-based and evidence-driven. A potential finding is not, by itself, a definitive statement that a team or developer violated an architecture decision; human review is part of the workflow.</p>
+  <p>DecisionTrace's drift checks are deterministic and evidence-driven, including semantic signals. A potential finding is not, by itself, a definitive statement that a team or developer violated an architecture decision; human review is part of the workflow.</p>
 
-  <h2>4. Where information is processed and stored</h2>
-  <p>DecisionTrace runs on Atlassian Forge and uses Forge app storage for app records. Records are scoped by Atlassian installation. The optional Bitbucket access token is stored using the Forge Key-Value Store Secret Store APIs. Jira and Confluence requests are made through Atlassian Forge APIs in the context of the active user. When configured, Bitbucket pull-request requests are sent server-side to Bitbucket Cloud at <code>api.bitbucket.org</code>.</p>
-  <p>Information may therefore be processed by Atlassian as the hosting and platform provider and by Bitbucket when the app accesses Bitbucket resources. Their respective privacy terms also apply to their services.</p>
+  <h2>4. Storage, hosting, and external transmission</h2>
+  <p>DecisionTrace runs on Atlassian Forge. App records are stored in Atlassian-hosted Forge Key-Value Store (KVS) under installation-scoped keys. The optional Bitbucket token is stored using the Forge Secret Store APIs. Records are retained without an app-defined 24-hour expiry so that decision traceability and audit history remain available.</p>
+  <p>Jira and Confluence requests are made through Atlassian Forge APIs in the context of the active user. For Bitbucket integration, the app makes server-side read requests to <code>https://api.bitbucket.org/2.0/repositories/...</code> to retrieve linked pull-request metadata and diffs. These requests may include an administrator-configured Bearer token for private repositories. The app does not send Atlassian account identifiers, Jira issue content, or Confluence page content to Bitbucket as part of this integration.</p>
+  <p>DecisionTrace does not sell personal data or share it with advertising, analytics, or AI services. Atlassian processes app data as the hosting and platform provider. Bitbucket receives requests to retrieve the specific pull-request resources users link or audit. Atlassian's and Bitbucket's own privacy terms apply to their respective services.</p>
 
-  <h2>5. Sharing</h2>
-  <p>DecisionTrace does not provide a public feed of your architecture records. App data is used to provide the app's features within the installing Atlassian site. Information is sent to Atlassian services and, when a user links or audits a pull request, to Bitbucket Cloud as needed to fulfil that action. Do not enter secrets or unrelated personal information into decision descriptions, comments, or manual evidence.</p>
+  <h2>5. Retention and deletion</h2>
+  <p>Architecture records, account identifiers used for attribution, trace links, evidence, audit snapshots, findings, review actions, and integration configuration are retained in installation-scoped Forge storage until removed through available app controls or the app is uninstalled, subject to the applicable Atlassian platform lifecycle and data-handling processes. Audit snapshots preserve copies of related decision, constraint, and trace-link records for historical traceability.</p>
+  <p>A Jira administrator can remove the optional Bitbucket token using the app's credential controls. Users can unlink Jira issues or Bitbucket pull requests through the app's available controls. Unlinking a reference should not be understood to erase historical audit snapshots that already contain that reference. For data-related requests, contact the support address below.</p>
 
   <h2>6. Security</h2>
-  <p>The app uses installation-scoped storage. Bitbucket tokens are stored through the Forge Secret Store and are not returned to the browser by the app's credential-status resolver. Saving or clearing a Bitbucket token is restricted to Jira administrators. Users should grant only the permissions needed for the linked Jira, Confluence, and Bitbucket resources and should use read-only Bitbucket token permissions.</p>
-  <p>No method of electronic storage or transmission can be guaranteed to be completely secure. Site administrators remain responsible for managing access to their Atlassian and Bitbucket environments.</p>
+  <p>Records are scoped by Atlassian installation. Bitbucket tokens are stored through the Forge Secret Store and are not returned to the browser by the app's credential-status resolver. Saving or clearing a Bitbucket token is restricted to Jira administrators. For private Bitbucket access, administrators should use a read-only Repository Access Token with only <strong>Repositories: Read</strong> and <strong>Pull requests: Read</strong> permissions.</p>
+  <p>No method of electronic storage or transmission can be guaranteed to be completely secure. Site administrators remain responsible for managing access to their Atlassian and Bitbucket environments and for protecting credentials they configure.</p>
 
-  <h2>7. Retention and deletion</h2>
-  <p>DecisionTrace stores architecture records, evidence, audit snapshots, review actions, and integration configuration so the app can provide traceability and audit history. The current app does not publish a fixed automatic retention period for these records. The Bitbucket token can be cleared by an authorized Jira administrator from the app. For requests about app data deletion, contact the support address below; the ability to delete individual record types may depend on the app's available controls and Atlassian platform lifecycle.</p>
+  <h2>7. Your choices and responsibilities</h2>
+  <p>Site administrators control app installation and access to Atlassian and Bitbucket resources. Administrators can remove the optional Bitbucket token. Users should avoid submitting unnecessary personal data or secrets in decision descriptions, comments, or manual evidence and should ensure they have permission to import, link, and process the content they use with DecisionTrace.</p>
 
-  <h2>8. Your choices and responsibilities</h2>
-  <p>Site administrators control app installation and access to Atlassian and Bitbucket resources. Administrators can remove the optional Bitbucket token using the app's credential controls. Users should avoid submitting unnecessary personal data and should ensure they have permission to import, link, and process the content they use with DecisionTrace.</p>
-
-  <h2>9. Changes to this policy</h2>
+  <h2>8. Changes to this policy</h2>
   <p>This policy may be updated when the app's functionality or data practices change. The latest version will be published at this page with an updated effective date.</p>
 
-  <h2>10. Contact</h2>
-  <p>For privacy questions or requests, contact: <strong>[SUPPORT EMAIL]</strong>.</p>
+  <h2>9. Contact</h2>
+  <p>For privacy questions or data-related requests, contact: <strong>[SUPPORT EMAIL]</strong>.</p>
 
   <footer>DecisionTrace · Privacy Policy</footer>
 </main>
